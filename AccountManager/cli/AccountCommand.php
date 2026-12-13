@@ -4,7 +4,7 @@ namespace AccountManager\cli;
 
 use AccountManager\service\AccountRecords;
 use cli\interfaces\CLICommand;
-use database\exceptions\ProviderException;
+use dbms\exceptions\ProviderException;
 use InvalidArgumentException;
 use PDOException;
 use RuntimeException;

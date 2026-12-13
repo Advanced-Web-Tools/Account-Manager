@@ -3,25 +3,24 @@
 namespace AccountManager\service;
 
 use admin\AdminPassword;
-use database\DatabaseManager;
-use database\trait\DoNotCache;
+use dbms\facade\DataBase;
 use InvalidArgumentException;
 
 /** Shared persistence and validation. Callers enforce dashboard or console access. */
 final class AccountRecords
 {
-    private DatabaseManager $database;
+    private DataBase $database;
     private const PROFILE_FIELDS = ['firstname', 'lastname', 'username', 'email'];
 
-    public function __construct(?DatabaseManager $database = null)
+    public function __construct(?DataBase $database = null)
     {
-        $this->database = $database ?? new class extends DatabaseManager { use DoNotCache; };
+        $this->database = $database ?? new DataBase();
     }
 
     /** Public account fields only; password hashes and session tokens are excluded. */
     public function all(): array
     {
-        return $this->database->table('awt_admin')
+        return $this->database->source('awt_admin')
             ->select(['id', 'username', 'firstname', 'lastname', 'email', 'permission_level'])
             ->orderBy('id')
             ->get();
@@ -32,12 +31,12 @@ final class AccountRecords
         $values = $this->profileValues($input);
         $level = $this->permission($input['permission_level'] ?? null);
         $password = $this->password($input);
-        $id = $this->database->table('awt_admin')->insert($values + [
+        $id = $this->database->source('awt_admin')->insert($values + [
             'permission_level' => $level,
             'password' => AdminPassword::hash($password),
             'token' => bin2hex(random_bytes(64)),
             'profile_picture' => null,
-        ])->executeInsert();
+        ]);
         if (!$id) {
             throw new InvalidArgumentException('Unable to create the account. Please try again.');
         }
@@ -65,7 +64,7 @@ final class AccountRecords
             $values['password'] = AdminPassword::hash($password);
         }
         $changed = array_filter($values, static fn($value, $field) => $value !== $current[$field], ARRAY_FILTER_USE_BOTH);
-        if ($changed && !$this->database->table('awt_admin')->where(['id' => $id])->update($changed)) {
+        if ($changed && !$this->database->updateMatching($this->database->source('awt_admin')->whereEquals('id', $id), $changed)) {
             throw new InvalidArgumentException('The account changed. Reload and try again.');
         }
     }
@@ -73,7 +72,7 @@ final class AccountRecords
     public function remove(int $id): void
     {
         $this->find($id);
-        if (!$this->database->table('awt_admin')->where(['id' => $id])->delete()) {
+        if (!$this->database->deleteMatching($this->database->source('awt_admin')->whereEquals('id', $id))) {
             throw new InvalidArgumentException('The account changed. Reload and try again.');
         }
     }
@@ -95,7 +94,7 @@ final class AccountRecords
             throw new InvalidArgumentException('Enter a valid email address.');
         }
         foreach (['username', 'email'] as $field) {
-            $duplicates = $this->database->table('awt_admin')->select(['id'])->where([$field => $values[$field]])->get();
+            $duplicates = $this->database->source('awt_admin')->select(['id'])->whereEquals($field, $values[$field])->get();
             foreach ($duplicates as $duplicate) {
                 if ((int)$duplicate['id'] !== $id) {
                     throw new InvalidArgumentException(ucfirst($field) . ' is already in use.');
@@ -128,7 +127,7 @@ final class AccountRecords
 
     private function find(int $id): array
     {
-        $rows = $this->database->table('awt_admin')->select()->where(['id' => $id])->get();
+        $rows = $this->database->source('awt_admin')->whereEquals('id', $id)->get();
         if (!$rows) {
             throw new InvalidArgumentException('This account could not be found.');
         }

@@ -3,7 +3,7 @@
 use AccountManager\service\Accounts;
 use admin\Admin;
 use Dashboard\api\page\DashboardControllerBase;
-use database\exceptions\ProviderException;
+use dbms\exceptions\ProviderException;
 use redirect\Redirect;
 use response\Response;
 use router\security\Csrf;

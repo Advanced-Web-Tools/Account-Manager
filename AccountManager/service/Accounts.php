@@ -4,34 +4,34 @@ namespace AccountManager\service;
 
 use admin\Admin;
 use admin\AdminPassword;
-use database\DatabaseManager;
-use database\trait\DoNotCache;
+use dbms\facade\DataBase;
+use dbms\query\Filter;
 use InvalidArgumentException;
 
 final class Accounts
 {
-    private DatabaseManager $database;
+    private DataBase $database;
     private AccountRecords $records;
     public const PLACEHOLDER = '/awt_packages/AccountManager/views/assets/images/profile_placeholder.webp';
     private const FIELDS = ['id', 'firstname', 'lastname', 'username', 'email', 'profile_picture', 'permission_level'];
 
-    public function __construct(?DatabaseManager $database = null, private readonly ?ProfilePictures $pictures = null)
+    public function __construct(?DataBase $database = null, private readonly ?ProfilePictures $pictures = null)
     {
-        $this->database = $database ?? new class extends DatabaseManager { use DoNotCache; };
+        $this->database = $database ?? new DataBase();
         $this->records = new AccountRecords($this->database);
     }
 
     public function current(Admin $actor): array
     {
-        if (!$actor->checkAuthentication() || !$actor->getKey()) {
+        if (!$actor->checkAuthentication() || !$actor->id) {
             throw new InvalidArgumentException('Please sign in to manage your account.');
         }
-        return $this->find((int)$actor->getKey());
+        return $this->find((int)$actor->id);
     }
 
     public function find(int $id): array
     {
-        $rows = $this->database->table('awt_admin')->select(self::FIELDS)->where(['id' => $id])->get();
+        $rows = $this->database->source('awt_admin')->select(self::FIELDS)->whereEquals('id', $id)->get();
         if (!$rows) {
             throw new InvalidArgumentException('This account could not be found.');
         }
@@ -41,7 +41,7 @@ final class Accounts
     public function directory(Admin $actor): array
     {
         $this->current($actor);
-        return $this->database->table('awt_admin')->select(self::FIELDS)->orderBy('firstname')->orderBy('lastname')->get();
+        return $this->database->source('awt_admin')->select(self::FIELDS)->orderBy('firstname')->orderBy('lastname')->get();
     }
 
     public function profile(Admin $actor, int $id): array
@@ -89,7 +89,7 @@ final class Accounts
         }
         try {
             $changed = array_filter($values, static fn($value, $field) => $value !== $target[$field], ARRAY_FILTER_USE_BOTH);
-            if ($changed && !$this->database->table('awt_admin')->where(['id' => $id])->update($changed)) {
+            if ($changed && !$this->database->updateMatching($this->database->source('awt_admin')->whereEquals('id', $id), $changed)) {
                 throw new InvalidArgumentException('The account changed. Reload and try again.');
             }
         } catch (\Throwable $exception) {
@@ -128,18 +128,18 @@ final class Accounts
     {
         $this->target($actor, $id);
         $new = $this->records->password($input);
-        $rows = $this->database->table('awt_admin')->select(['password'])->where(['id' => $id])->get();
+        $rows = $this->database->source('awt_admin')->select(['password'])->whereEquals('id', $id)->get();
         if (!$rows) {
             throw new InvalidArgumentException('This account could not be found.');
         }
         $hash = $rows[0]['password'];
-        if ($id === (int)$actor->getKey()) {
+        if ($id === (int)$actor->id) {
             $old = $input['current_password'] ?? null;
             if (!is_string($old) || !AdminPassword::verify($old, $hash)) {
                 throw new InvalidArgumentException('Current password is incorrect.');
             }
         }
-        if (!$this->database->table('awt_admin')->where(['id' => $id, 'password' => $hash])->update(['password' => AdminPassword::hash($new)])) {
+        if (!$this->database->updateMatching($this->database->source('awt_admin')->where(Filter::allOf(Filter::eq('id', $id), Filter::eq('password', $hash))), ['password' => AdminPassword::hash($new)])) {
             throw new InvalidArgumentException('The account changed. Reload and try again.');
         }
     }
